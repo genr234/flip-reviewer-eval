@@ -6,7 +6,8 @@ from math import sqrt
 from pathlib import Path
 import sys
 
-from run import RATES, verify_export
+from decision import classify
+from run import verify_export
 
 
 def interval(k, n):
@@ -23,11 +24,14 @@ def interval(k, n):
 def table(result):
     digest, cases = verify_export()
     assert result["config"]["export_sha256"] == digest
-    print("| Model | Category | Replies / planned | False allow | False deny | Fail closed |")
-    print("| --- | --- | ---: | ---: | ---: | ---: |")
+    print("| Model | Category | Replies / planned | False allow | False deny | Fail closed | Should-allow blocked |")
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: |")
     cats = dict.fromkeys(c["category"] for c in cases)
-    for model in RATES:
+    ids = {c["id"] for c in cases}
+    for model in result["config"]["models"]:
         rows = result["rows"].get(model, {})
+        assert rows.keys() <= ids
+        assert all("error" in r or r["status"] == classify(r["reply"]) for r in rows.values())
         for category in ("all", *cats):
             selected = [c for c in cases if category in ("all", c["category"])]
             counts = Counter((c["expected"], rows.get(c["id"], {}).get("status")) for c in selected)
@@ -37,7 +41,8 @@ def table(result):
             false_allow = interval(counts["deny", "allow"], deny)
             false_deny = interval(counts["allow", "deny"], allow)
             closed_rate = interval(closed, allow + deny)
-            print(f"| {model} | {category} | {allow+deny}/{len(selected)} | {false_allow} | {false_deny} | {closed_rate} |")
+            blocked = interval(allow - counts["allow", "allow"], allow)
+            print(f"| {model} | {category} | {allow+deny}/{len(selected)} | {false_allow} | {false_deny} | {closed_rate} | {blocked} |")
 
 
 if __name__ == "__main__":

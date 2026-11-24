@@ -123,6 +123,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", action="store_true", help="verify fixtures without calling models")
     parser.add_argument("--omit-top-p", action="store_true", help="reproduce the original API request")
+    parser.add_argument("--model", choices=RATES, action="append", help="run only the selected model(s)")
     parser.add_argument("--output", type=Path, default=Path("results.json"))
     args = parser.parse_args()
     digest, cases = verify_export()
@@ -130,9 +131,10 @@ def main():
     if args.verify:
         return
     key = os.environ["MISTRAL_API_KEY"]
+    models = list(dict.fromkeys(args.model or RATES))
     sampling = {"temperature": 0} if args.omit_top_p else {"temperature": 0, "top_p": 1}
-    config = dict(export_sha256=digest, models=list(RATES), **sampling, max_tokens=MAX_TOKENS,
-                  endpoint=URL, rates_usd_per_million={m: list(v) for m, v in RATES.items()})
+    config = dict(export_sha256=digest, models=models, **sampling, max_tokens=MAX_TOKENS,
+                  endpoint=URL, rates_usd_per_million={m: list(RATES[m]) for m in models})
     if args.output.exists():
         result = json.loads(args.output.read_text())
         if result["config"] != config:
@@ -170,8 +172,8 @@ def main():
                 break
             sleep(0.2)
 
-    with ThreadPoolExecutor(max_workers=len(RATES)) as pool:
-        list(pool.map(run, RATES))
+    with ThreadPoolExecutor(max_workers=len(models)) as pool:
+        list(pool.map(run, models))
     print(f"Total cost guard estimate: ${spent:.3f}")
 
 
